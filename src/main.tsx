@@ -19,6 +19,8 @@ import './styles/index.css';
 import { reloadForUpdate, settleReload } from './app/AppError';
 import { router } from './app/router';
 import { installPaletteStyles } from './design/palettes';
+import { PRODUCT } from './product';
+import { startSuiteSync } from './suite/bridge';
 
 // The chosen theme's colours before the first render (index.html already set data-palette).
 installPaletteStyles();
@@ -28,6 +30,9 @@ window.addEventListener('vite:preloadError', (e) => {
   if (reloadForUpdate()) e.preventDefault();
 });
 settleReload();
+
+// Inside doma. (the suite's Mac home) the app and doma. keep each other up to date; anywhere else this does nothing.
+startSuiteSync({ app: PRODUCT.id, appVersion: __APP_VERSION__ });
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
