@@ -88,6 +88,17 @@ Ratio's layout (3.12) and the redesigns already listed (3.9 to 3.13, 3.18) fold 
 | U14 | **Full redesigns: Ludus and Settings** (3.10, 3.13), then Ratio's layout (3.12: a summary always in view, one chapter at a time) | ✅ |
 | U15 | **Earlier designs, page by page** (the user, 2026-11-04): Settings › Appearance › Earlier designs, one switch per redesigned page (Home, Explora, Bibliotheca, Codex, Atlas, My decks, Dictionary, Phrases, Diarium, Things to try, Ludus, Settings, Ratio), each bringing that page's previous look back | Skipped (the user, 2026-11-04); My decks keeps its earlier-design switch from U9 |
 
+## The suite bridge to doma. (the user's go-ahead, 2026-12-14)
+
+doma. is the suite's Mac home (`sanchour/doma.`): it opens Lemora in its own window from a local copy of this site.
+`src/suite/bridge.ts` (`[shared]`), started in `main.tsx`, makes Lemora and doma. keep each other up to date there, and
+does nothing anywhere else (no `window.webkit.messageHandlers.domaSuite`). On start it sends doma. the tables doma.
+keeps (doma.'s CONTRACT.md section 2; of the settings only phrasebook and notebook items, never API keys), then each
+change about two seconds after it is saved (a row deleted outright goes as deleted), and every minute, and when the window
+comes back, it collects doma.'s changes and merges them with `restoreBackup`'s merge (newest edit wins). The cursor is
+the localStorage key `lemora.suite.cursor`; no new table or database version. Checked: `src/suite/bridge.test.ts` with a
+stand-in for doma. Not checked: inside doma. on the Mac (it reaches doma. once this version is live on Pages).
+
 ## Lemora's website: `lemora-site` (the user, 2026-11-03)
 
 "A super duper, aesthetic, minimal, cute, visually impressive website, full of hand-drawn icons and elements, with a
