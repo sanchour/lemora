@@ -3,6 +3,7 @@
 Every push to `main` has a version (the scheme is [docs/VERSIONS.md](docs/VERSIONS.md)): newest first.
 
 <!-- new versions go here -->
+- **0.1.0-alpha.45** · 2026-12-15 · Security: licence server claims and rate limits, safer Anki and PDF import
 - **0.1.0-alpha.44** · 2026-12-14 · syncs with doma. on the Mac
 - **0.1.0-alpha.43** · 2026-11-06 · Comics: only series with words, text to read in Codex
 - **0.1.0-alpha.42** · 2026-11-06 · Explora comic series and old magazines
