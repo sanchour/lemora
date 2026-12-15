@@ -53,15 +53,20 @@ export interface AnkiCollection {
 
 type Unzstd = (data: Uint8Array) => Uint8Array;
 
-function rows<T>(db: Database, sql: string): T[] {
+/** Runs one query; values always go in `params` (bound by SQLite), never into the SQL text. */
+function rows<T>(db: Database, sql: string, params: Array<string | number> = []): T[] {
   const out: T[] = [];
   const stmt = db.prepare(sql);
-  while (stmt.step()) out.push(stmt.getAsObject() as T);
-  stmt.free();
+  try {
+    if (params.length) stmt.bind(params);
+    while (stmt.step()) out.push(stmt.getAsObject() as T);
+  } finally {
+    stmt.free();
+  }
   return out;
 }
 
-const hasTable = (db: Database, name: string) => rows<{ n: number }>(db, `SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name='${name}'`)[0]?.n > 0;
+const hasTable = (db: Database, name: string) => Number(rows<{ n: number }>(db, "SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name = ?", [name])[0]?.n) > 0;
 
 // ── Minimal protobuf reading (new-format media list) ────────────────────────
 
@@ -115,6 +120,8 @@ export async function readApkg(zip: JSZip, SQL: SqlJsStatic, unzstd: Unzstd): Pr
   if (modern) bytes = unzstd(bytes);
   const db = new SQL.Database(bytes);
   try {
+    // The file is someone else's: read it only, and don't run the views or triggers its schema may carry.
+    db.exec('PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;');
     const col = rows<{ crt: number; models: string; decks: string }>(db, 'SELECT crt, models, decks FROM col')[0];
     const types = new Map<number, AnkiNoteType>();
     const decks = new Map<number, string>();

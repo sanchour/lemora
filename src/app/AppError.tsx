@@ -40,8 +40,10 @@ export function AppError() {
   const stale = isStaleChunk(error);
   useEffect(() => {
     if (stale) reloadForUpdate();
-  }, [stale]);
-  const message = error instanceof Error ? error.message : String(error);
+    // The details stay in the console; the page shows them only while developing (no messages, paths or stacks live).
+    else console.error('[app]', error);
+  }, [stale, error]);
+  const message = import.meta.env.DEV ? (error instanceof Error ? error.message : String(error)) : '';
   return (
     <div className="grid min-h-dvh place-items-center bg-bg px-6 text-ink">
       <div className="max-w-md text-center">
@@ -49,7 +51,7 @@ export function AppError() {
         <p className="mt-3 text-[15px] leading-relaxed text-ink-soft">
           {stale ? translateUi('This page still had the old version. Reload to open the new one; your learning is kept.') : translateUi('This page stopped working. Reload to try again; your learning is kept on this device.')}
         </p>
-        {!stale && <p className="mt-3 rounded-xl bg-surface px-3 py-2 text-left font-mono text-[12px] break-words text-ink-faint">{message}</p>}
+        {!stale && message && <p className="mt-3 rounded-xl bg-surface px-3 py-2 text-left font-mono text-[12px] break-words text-ink-faint">{message}</p>}
         <button type="button" onClick={() => location.reload()} className="mt-5 inline-flex h-11 items-center rounded-xl bg-inverse px-5 text-sm font-semibold text-on-inverse"><UiText source={'Reload'} /></button>
       </div>
     </div>

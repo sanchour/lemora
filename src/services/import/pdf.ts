@@ -43,9 +43,12 @@ const cleanTitle = (t: unknown) => (typeof t === 'string' ? t.replace(/^Microsof
 export async function parsePdf(file: File, onProgress?: (fraction: number) => void): Promise<ParsedPdf> {
   const pdfjs = await loadPdfJs();
   let doc: PDFDocumentProxy;
+  // pdf.js 6 frees a document through its loading task.
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
   try {
-    doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+    doc = await task.promise;
   } catch (error) {
+    void task.destroy();
     if (error instanceof Error && error.name === 'PasswordException') throw new PdfError('This PDF is locked with a password. Open it elsewhere, save a copy without one, and try again.');
     throw new PdfError('This file couldn’t be read as a PDF.');
   }
@@ -82,6 +85,6 @@ export async function parsePdf(file: File, onProgress?: (fraction: number) => vo
       chapters,
     };
   } finally {
-    void doc.destroy();
+    void task.destroy();
   }
 }

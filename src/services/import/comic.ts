@@ -92,7 +92,8 @@ async function fromImages(files: File[], onProgress?: (fraction: number) => void
 /** Each page of a PDF drawn as a picture about 1600 pixels wide. */
 async function fromPdf(file: File, onProgress?: (fraction: number) => void): Promise<Page[]> {
   const pdfjs = await loadPdfJs();
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+  const task = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const doc = await task.promise;
   const pages: Page[] = [];
   try {
     for (let n = 1; n <= doc.numPages; n++) {
@@ -109,7 +110,7 @@ async function fromPdf(file: File, onProgress?: (fraction: number) => void): Pro
       onProgress?.(n / doc.numPages);
     }
   } finally {
-    await doc.destroy();
+    await task.destroy();
   }
   return pages;
 }
