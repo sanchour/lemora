@@ -5,10 +5,17 @@ name = "lingua-licence"
 main = "src/index.ts"
 compatibility_date = "2026-10-01"
 
-# Optional: one claim per checkout after 24 hours. Create it with `npx wrangler kv namespace create CLAIMED`, then uncomment with the id it prints.
-# [[kv_namespaces]]
-# binding = "CLAIMED"
-# id = "…"
+# Required: one claim per checkout after 24 hours (/claim refuses to sign without it). Create it with
+# `npx wrangler kv namespace create CLAIMED` and put the id it prints below; deploying fails until then.
+[[kv_namespaces]]
+binding = "CLAIMED"
+id = "REPLACE_WITH_THE_ID_WRANGLER_PRINTS"
+
+# A few tries a minute for each address and path, counted by Cloudflare (no setup needed).
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
 
 [vars]
 # The app's origin: the only page browsers let call this server.

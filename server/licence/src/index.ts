@@ -10,8 +10,10 @@ export interface Env {
   LICENCE_PRIVATE_KEY: string;
   /** The app's origin, the only page allowed to call this from a browser. */
   ALLOWED_ORIGIN?: string;
-  /** A KV namespace that remembers when each checkout was first claimed (optional: without it a checkout can be claimed again at any time). */
+  /** A KV namespace that remembers when each checkout was first claimed. Required: without it /claim refuses to sign, since a checkout could otherwise be claimed forever. */
   CLAIMED?: { get(key: string): Promise<string | null>; put(key: string, value: string): Promise<void> };
+  /** Cloudflare's rate-limiting binding (wrangler.toml [[ratelimits]]): a few tries a minute per address and path. */
+  LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> };
 }
 
 /** The payload the app reads (src/services/licence/licence.ts keeps the same shape). */
@@ -104,11 +106,11 @@ export async function claim(env: Env, session: string): Promise<string> {
   if (checkout.status !== 'complete' || (checkout.payment_status !== 'paid' && checkout.payment_status !== 'no_payment_required')) {
     throw new Refusal('That checkout isn’t paid yet.');
   }
-  if (env.CLAIMED) {
-    const first = Number(await env.CLAIMED.get(session));
-    if (first && Date.now() - first > CLAIM_WINDOW_MS) throw new Refusal('That checkout was claimed a while ago. Your licence is on the device you used then; to move it, write to support.');
-    if (!first) await env.CLAIMED.put(session, String(Date.now()));
-  }
+  // Fail closed: with no record of claims, a checkout id seen in history or a screenshot would unlock forever.
+  if (!env.CLAIMED) throw new Error('The CLAIMED KV namespace is not bound (wrangler.toml).');
+  const first = Number(await env.CLAIMED.get(session));
+  if (first && Date.now() - first > CLAIM_WINDOW_MS) throw new Refusal('That checkout was claimed a while ago. Your licence is on the device you used then; to move it, write to support.');
+  if (!first) await env.CLAIMED.put(session, String(Date.now()));
   const email = checkout.customer_details?.email ?? undefined;
   const customer = checkout.customer ?? undefined;
   const issued = Date.now();
@@ -131,22 +133,29 @@ export async function refresh(env: Env, licence: string): Promise<string> {
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const cors = {
-      'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN ?? '*',
+      'Access-Control-Allow-Origin': env.ALLOWED_ORIGIN ?? 'https://sanchour.github.io',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin',
     };
-    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+    const safety = { 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'", 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' };
+    const reply = (body: unknown, status = 200, extra: Record<string, string> = {}) =>
+      new Response(JSON.stringify(body), { status, headers: { ...cors, ...safety, ...extra, 'Content-Type': 'application/json' } });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     const { pathname } = new URL(request.url);
     if (request.method !== 'POST' || (pathname !== '/claim' && pathname !== '/refresh')) return reply({ error: 'Not found.' }, 404);
+    if (env.LIMITER) {
+      const { success } = await env.LIMITER.limit({ key: `${pathname}:${request.headers.get('CF-Connecting-IP') ?? 'unknown'}` });
+      if (!success) return reply({ error: 'Too many tries. Wait a minute, then try again.' }, 429, { 'Retry-After': '60' });
+    }
     try {
       const body = (await request.json().catch(() => ({}))) as { session?: unknown; licence?: unknown };
       const licence = pathname === '/claim' ? await claim(env, String(body.session ?? '')) : await refresh(env, String(body.licence ?? ''));
       return reply({ licence });
     } catch (error) {
       if (error instanceof Refusal) return reply({ error: error.message }, 400);
+      console.error('[licence]', pathname, error);
       return reply({ error: 'The licence server had a problem. Try again in a moment.' }, 502);
     }
   },

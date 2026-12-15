@@ -10,10 +10,15 @@ let publicKey: JsonWebKey;
 beforeAll(async () => {
   const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
   publicKey = await crypto.subtle.exportKey('jwk', pair.publicKey);
-  env = { STRIPE_SECRET_KEY: 'test-not-a-real-key', LICENCE_PRIVATE_KEY: JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey)), ALLOWED_ORIGIN: 'https://sanchour.github.io' };
+  env = { STRIPE_SECRET_KEY: 'test-not-a-real-key', LICENCE_PRIVATE_KEY: JSON.stringify(await crypto.subtle.exportKey('jwk', pair.privateKey)), ALLOWED_ORIGIN: 'https://sanchour.github.io', CLAIMED: memoryKv() };
 });
 
-afterEach(() => vi.unstubAllGlobals());
+function memoryKv() {
+  const seen = new Map<string, string>();
+  return { seen, get: async (k: string) => seen.get(k) ?? null, put: async (k: string, v: string) => void seen.set(k, v) };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 const DAY = 86_400_000;
 const periodEnd = Math.floor((Date.now() + 30 * DAY) / 1000);
@@ -88,6 +93,25 @@ describe('the licence server', () => {
     const late = await withKv('cs_test_once');
     expect(late.status).toBe(400);
     expect(((await late.json()) as { error: string }).error).toMatch(/claimed a while ago/);
+  });
+
+  it('refuses to sign without the claims namespace, and says nothing about why', async () => {
+    stripe({ 'checkout/sessions/cs_test_nokv': { status: 'complete', payment_status: 'paid', mode: 'payment', customer: null } });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await worker.fetch(new Request('https://licence.example/claim', { method: 'POST', body: JSON.stringify({ session: 'cs_test_nokv' }) }), { ...env, CLAIMED: undefined });
+    expect(res.status).toBe(502);
+    expect(JSON.stringify(await res.json())).not.toMatch(/KV|CLAIMED|wrangler/);
+  });
+
+  it('slows down repeated tries from one address, and keeps the browser origin strict', async () => {
+    const LIMITER = { limit: vi.fn(async () => ({ success: false })) };
+    const res = await worker.fetch(new Request('https://licence.example/claim', { method: 'POST', headers: { 'CF-Connecting-IP': '203.0.113.9' }, body: '{}' }), { ...env, LIMITER });
+    expect(res.status).toBe(429);
+    expect(res.headers.get('Retry-After')).toBe('60');
+    expect(LIMITER.limit).toHaveBeenCalledWith({ key: '/claim:203.0.113.9' });
+    const noOrigin = await worker.fetch(new Request('https://licence.example/claim', { method: 'OPTIONS' }), { ...env, ALLOWED_ORIGIN: undefined });
+    expect(noOrigin.headers.get('Access-Control-Allow-Origin')).toBe('https://sanchour.github.io');
+    expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
 
   it('answers the browser’s preflight and nothing but its two addresses', async () => {
