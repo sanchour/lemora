@@ -1,7 +1,9 @@
 /// <reference types="vitest/config" />
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig } from 'vite';
+import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -9,6 +11,47 @@ import { VitePWA } from 'vite-plugin-pwa';
 // GitHub Pages serves the app from /<repo>/; the deploy workflow sets BASE_PATH.
 const base = process.env.BASE_PATH ?? '/';
 const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { version: string };
+
+// The Content Security Policy, written into index.html at build time with a hash for each inline script, so no other
+// inline script and no script from another site runs, except the players' and sign-in scripts named here (the same
+// list and shape as Sonus's). Connections, pictures and sound stay open to any https address: the learner's own AI keys,
+// Commons, feeds and sync. The dev server sends none (Vite injects inline code there).
+const PLAYER_SCRIPTS = [
+  'https://www.youtube.com', 'https://s.ytimg.com', // YouTube's IFrame API and its widget script
+  'https://open.spotify.com', 'https://open.spotifycdn.com', // Spotify's embed API
+  'https://w.soundcloud.com', 'https://widget.sndcdn.com', // SoundCloud's widget API
+  'https://js-cdn.music.apple.com', // Apple's MusicKit
+  'https://accounts.google.com', // Google Identity Services (YouTube sign-in)
+];
+export function contentSecurityPolicy(html: string): string {
+  const hashes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'wasm-unsafe-eval' ${hashes.join(' ')} ${PLAYER_SCRIPTS.join(' ')}`,
+    "worker-src 'self' blob:",
+    "connect-src 'self' https: wss: blob: data: http://127.0.0.1:* http://localhost:*",
+    "img-src 'self' https: data: blob:",
+    "media-src 'self' https: data: blob:",
+    'frame-src https:',
+    "font-src 'self' data:",
+    "style-src 'self' 'unsafe-inline'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join('; ');
+}
+
+function securityPolicy(): Plugin {
+  return {
+    name: 'content-security-policy',
+    apply: 'build',
+    transformIndexHtml: {
+      order: 'post',
+      handler: (html) => html.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/, `<meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy(html)}" />`),
+    },
+  };
+}
 
 export default defineConfig({
   base,
@@ -23,6 +66,7 @@ export default defineConfig({
     },
   },
   plugins: [
+    securityPolicy(),
     react(),
     tailwindcss(),
     VitePWA({

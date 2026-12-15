@@ -2,8 +2,9 @@
 <html lang="en" data-theme="paper">
   <head>
     <meta charset="UTF-8" />
-    <!-- Only the safe parts of a policy (no plugins, no changed base address): scripts and connections are not limited, because the app talks to many services (AI keys, Commons, YouTube, sync) and GitHub Pages cannot send a report-only header to find them first. -->
+    <!-- The build replaces this with the full policy (vite.config.ts contentSecurityPolicy): only this page's own scripts and the named players'. Connections stay open to https, for the learner's own AI keys, Commons, feeds and sync. -->
     <meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'self'" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="description" content="A calm, local-first place to read, collect words and write in a new language." />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -50,7 +51,7 @@
       <div id="boot">
         <div>
           <span>Lingua</span>
-          <p>Taking longer than usual. <button type="button" onclick="location.reload()">Reload</button> · <button type="button" onclick="lingaFresh()">Clear the cached app and reload</button></p>
+          <p>Taking longer than usual. <button type="button" id="boot-reload">Reload</button> · <button type="button" id="boot-fresh">Clear the cached app and reload</button></p>
           <p id="boot-error"></p>
         </div>
       </div>
@@ -64,6 +65,9 @@
           if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }));
           Promise.all(jobs).then(done, done);
         }
+        // Listeners here, not onclick="…": the page's policy runs only hashed inline scripts (vite.config.ts).
+        document.getElementById('boot-reload').addEventListener('click', function () { location.reload(); });
+        document.getElementById('boot-fresh').addEventListener('click', lingaFresh);
         setTimeout(function () { var b = document.getElementById('boot'); if (b) b.className = 'slow'; }, 15000);
         function bootError(message) {
           var b = document.getElementById('boot');
